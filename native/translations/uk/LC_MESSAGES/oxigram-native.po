@@ -2241,3 +2241,12 @@ msgstr "Продовжити з минулого експорту (лише но
 
 msgid "Menu"
 msgstr "Меню"
+
+msgid "Saved to Downloads"
+msgstr "Збережено в «Завантаження»"
+
+msgid "Attaching files is not available on Android yet"
+msgstr "Прикріплювати файли на Android поки не можна"
+
+msgid "Exporting chats is not available on Android yet"
+msgstr "Експорт чатів на Android поки недоступний"
