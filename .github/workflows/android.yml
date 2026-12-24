@@ -17,6 +17,8 @@ env:
   CARGO_TERM_COLOR: always
   # Debug info would only make the build and the APK several times larger.
   CARGO_PROFILE_DEV_DEBUG: "0"
+  # Unoptimised, the interface stutters and calls need far more stack.
+  CARGO_PROFILE_DEV_OPT_LEVEL: "2"
 
 jobs:
   apk:
@@ -54,6 +56,12 @@ jobs:
       - name: Install cargo-apk
         run: cargo install cargo-apk --version 0.10.0 --locked
 
+      # The same debug key each time, so a new APK installs over the old one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore
+
       # Not --locked: this also brings Cargo.lock up to date.
       - name: Build
         run: cargo apk build -p oxigram-android
@@ -61,7 +69,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: oxigram-apk
-          path: target/debug/apk/*.apk
+          path: target/debug/apk/oxigram.apk
           if-no-files-found: error
 
       # To be committed: the release workflow builds with --locked.
