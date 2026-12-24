@@ -10,8 +10,9 @@ fn main() {
     slint_build::compile_with_config("ui/app.slint", config).expect("Slint UI failed to compile");
 
     // The exe carries the app icon (Explorer, taskbar, Alt+Tab, the shortcut).
+    // `cfg` here is the host: a build for Android on Windows has no exe.
     #[cfg(windows)]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=icons/icon.ico");
         let mut res = tauri_winres::WindowsResource::new();
         res.set_icon("icons/icon.ico");

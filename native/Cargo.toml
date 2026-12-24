@@ -6,6 +6,11 @@ authors = ["Timon2306"]
 license = "MIT"
 edition = "2024"
 
+# The app itself; the binary and android/ only start it.
+[lib]
+name = "oxigram_ui"
+path = "src/lib.rs"
+
 [[bin]]
 name = "oxigram-native"
 path = "src/main.rs"
@@ -17,39 +22,46 @@ oxigram-core = { path = "../core" }
 # a second copy of every widget).
 slint = { version = "1.18", default-features = false, features = [
     "std",
-    "backend-winit",
     "renderer-software",
     "compat-1-2",
-    "unstable-winit-030",
 ] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Avatars are decoded and shrunk to their on-screen size before they reach
 # the UI, so a 640 px photo costs ~10 KB of memory, not 1.6 MB.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
-# "РџСЂРёРєСЂРµРїРёС‚СЊ С„Р°Р№Р»": the system file dialog (native on Windows and macOS; on
-# Linux the xdg-desktop-portal over D-Bus, so no GTK is needed for it).
-rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
-# "РљРѕРїРёСЂРѕРІР°С‚СЊ РєР°СЂС‚РёРЅРєСѓ": puts pixels on the system clipboard.
-arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 # In-app voice and audio: symphonia demuxes and decodes MP3/AAC/M4A/Vorbis/
 # FLAC/WAV in pure Rust; Ogg Opus (Telegram voice) goes through the pure-Rust
 # opus-decoder; cpal does the output (WASAPI / CoreAudio / ALSA).
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "ogg", "vorbis", "flac", "wav", "pcm", "alac"] }
 opus-decoder = "0.1"
-cpal = "0.16"
 
+# The system's language, for the interface's default language.
+sys-locale = "0.3"
+
+# The desktop's window backend and system parts. On Android they are
+# src/android.rs (JNI) and Slint's own backend.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.18", default-features = false, features = ["backend-winit", "unstable-winit-030"] }
+dirs = "6"
+# "РџСЂРёРєСЂРµРїРёС‚СЊ С„Р°Р№Р»": the system file dialog (native on Windows and macOS; on
+# Linux the xdg-desktop-portal over D-Bus, so no GTK is needed for it).
+rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
+# "РљРѕРїРёСЂРѕРІР°С‚СЊ РєР°СЂС‚РёРЅРєСѓ": puts pixels on the system clipboard.
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+cpal = "0.16"
 # System tray and notifications.
 # No libxdo: the tray menu has no predefined copy/paste items that need it,
 # and one shared library less keeps the Linux build starting on more systems.
 tray-icon = { version = "0.24", default-features = false, features = ["gtk"] }
 notify-rust = "4.19"
-# The system's language, for the interface's default language.
-sys-locale = "0.3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.18", default-features = false, features = ["backend-android-activity-06"] }
+jni = { version = "0.21", default-features = false }
 
 # In-app video on Windows 8+ (Media Foundation's media engine, WIC frames).
 [target.'cfg(windows)'.dependencies]
