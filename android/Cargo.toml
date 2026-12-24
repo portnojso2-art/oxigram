@@ -1,0 +1,60 @@
+[package]
+name = "oxigram-android"
+version = "0.4.8"
+description = "Oxigram for Android"
+authors = ["Timon2306"]
+license = "MIT"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only for Android, so that desktop builds of the workspace stay as they were.
+[target.'cfg(target_os = "android")'.dependencies]
+oxigram-core = { path = "../core" }
+# The window and all its Rust side; without "gpu", which is FemtoVG.
+oxigram-native = { path = "../native", default-features = false }
+# Same version as in native/Cargo.toml. Slint's Android backend draws with
+# Skia whatever renderer features are on.
+slint = { version = "1.18", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-android-activity-06",
+    "renderer-software",
+] }
+
+# Read by cargo-apk (see README.md).
+[package.metadata.android]
+package = "com.oxigram.android"
+apk_name = "oxigram"
+build_targets = ["aarch64-linux-android"]
+resources = "res"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 34
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_NETWORK_STATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_MEDIA_IMAGES"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"
+
+[package.metadata.android.application]
+label = "Oxigram"
+icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar"
+
+[package.metadata.android.application.activity]
+# One window: a tap on a notification returns to it. The listed changes are
+# handled by Slint instead of restarting the activity.
+launch_mode = "singleTask"
+exported = true
+config_changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
