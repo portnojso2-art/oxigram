@@ -549,6 +549,12 @@ impl Telegram {
                 "ALREADY_RUNNING",
                 "Oxigram is already running with this account",
             )),
+            // Not every system has file locks in std (Android may not); there
+            // the system itself runs one copy of the app.
+            Err(std::fs::TryLockError::Error(err)) if err.kind() == std::io::ErrorKind::Unsupported => {
+                *slot = Some(file);
+                Ok(())
+            }
             Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
         }
     }
