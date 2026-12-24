@@ -1,0 +1,72 @@
+name: Android APK
+
+# Manual only, like the other workflows: started from the Actions tab. Builds
+# a debug APK (signed with a throwaway debug key) and attaches it to the run.
+on:
+  workflow_dispatch:
+
+# Read-only token and no secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Debug info would only make the build and the APK several times larger.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          key: android
+
+      # The runner has the SDK and an NDK; the platform of the target version
+      # may be missing.
+      - name: Android SDK
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
+          test -d "$ANDROID_HOME/platforms/android-34"
+          ndk="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -d "$ndk"
+          # cargo-apk reads the first, Skia's build script the second.
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$ndk" >> "$GITHUB_ENV"
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --version 0.10.0 --locked
+
+      # Not --locked: this also brings Cargo.lock up to date.
+      - name: Build
+        run: cargo apk build -p oxigram-android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oxigram-apk
+          path: target/debug/apk/*.apk
+          if-no-files-found: error
+
+      # To be committed: the release workflow builds with --locked.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-lock
+          path: Cargo.lock
