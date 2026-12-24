@@ -1,4 +1,4 @@
-// Oxigram's native window. All state lives in Rust (src/main.rs); this file
+// Oxigram's native window. All state lives in Rust (src/lib.rs); this file
 // only lays it out. Sizes and colors follow the dark theme of the WebView
 // build (src/app.css, views/DialogList.svelte, views/Chat.svelte).
 
@@ -303,6 +303,8 @@ export global Player {
 // settings at start and when they change.
 export global Theme {
     in-out property <bool> light: false;
+    // A phone or tablet: long presses for menus, dragging scrolls everything
+    in-out property <bool> touch: false;
     // "Размер текста": 0.9 small, 1 normal, 1.12 large
     in-out property <float> scale: 1;
     out property <color> bg: root.light ? #ffffff : #0e1621;
@@ -506,6 +508,26 @@ component Badge inherits Rectangle {
     }
 }
 
+// On a touch screen a long press does what the right button does elsewhere.
+component HoldArea inherits TouchArea {
+    callback held(length, length);
+    // The press going on (or the last one) was a long one, not a tap.
+    out property <bool> was-held;
+    changed pressed => {
+        if (root.pressed) {
+            root.was-held = false;
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: Theme.touch && root.pressed && !root.was-held;
+        triggered => {
+            root.was-held = true;
+            root.held(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+        }
+    }
+}
+
 component DialogRow inherits Rectangle {
     in property <DialogItem> item;
     callback clicked();
@@ -513,8 +535,14 @@ component DialogRow inherits Rectangle {
     callback zoom(length);
     height: max(66px, 66px * Theme.scale);
     background: root.item.active ? Theme.active : touch.has-hover ? Theme.hover : transparent;
-    touch := TouchArea {
+    touch := HoldArea {
+        held(x, y) => {
+            root.context(x, y);
+        }
         clicked => {
+            if (self.was-held) {
+                return;
+            }
             root.clicked();
         }
         pointer-event(event) => {
@@ -700,7 +728,7 @@ component FolderTabs inherits Rectangle {
         width: parent.width;
         height: parent.height;
         content-width: max(row.preferred-width, self.width);
-        interactive: false;
+        interactive: Theme.touch;
         TouchArea {
             width: parent.content-width;
             scroll-event(event) => {
@@ -1170,9 +1198,15 @@ component MediaBox inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        TouchArea {
+        HoldArea {
+            held(x, y) => {
+                root.context(x, y);
+            }
             mouse-cursor: root.m.sticker ? default : pointer;
             clicked => {
+                if (self.was-held) {
+                    return;
+                }
                 root.open(c.id);
             }
             pointer-event(event) => {
@@ -1204,9 +1238,15 @@ component FileRow inherits Rectangle {
     height: 48px;
     property <color> lit: root.outgoing ? #ffffff : Theme.accent;
     property <color> dim: root.outgoing ? #ffffffb3 : Theme.dim;
-    TouchArea {
+    HoldArea {
+        held(x, y) => {
+            root.context(x, y);
+        }
         mouse-cursor: pointer;
         clicked => {
+            if (self.was-held) {
+                return;
+            }
             if (root.select-mode) {
                 root.pick();
             } else {
@@ -1351,9 +1391,15 @@ component TrackRow inherits Rectangle {
             commands: "M6 4 L10 4 L10 20 L6 20 Z M14 4 L18 4 L18 20 L14 20 Z";
             fill: root.m.outgoing ? Theme.bubble-out : Theme.accent-text;
         }
-        TouchArea {
+        HoldArea {
+            held(x, y) => {
+                root.context(x, y);
+            }
             mouse-cursor: pointer;
             clicked => {
+                if (self.was-held) {
+                    return;
+                }
                 if (root.select-mode) {
                     root.pick();
                 } else {
@@ -1623,7 +1669,10 @@ component MessageView inherits VerticalLayout {
 
             height: content.preferred-height;
             // Below the text: a right click on it is ignored by the text input and lands here.
-            TouchArea {
+            HoldArea {
+                held(x, y) => {
+                    root.context(x, y);
+                }
                 width: parent.width;
                 height: parent.height;
                 mouse-cursor: root.m.has-spoiler && !root.m.spoiler-revealed ? pointer : default;
@@ -1743,9 +1792,15 @@ component MessageView inherits VerticalLayout {
                         font-size: 13px * Theme.scale;
                         overflow: elide;
                     }
-                    TouchArea {
+                    HoldArea {
+                        held(x, y) => {
+                            root.context(x, y);
+                        }
                         mouse-cursor: pointer;
                         clicked => {
+                            if (self.was-held) {
+                                return;
+                            }
                             if (root.select-mode) {
                                 root.pick(root.m.id);
                             } else {
@@ -2579,7 +2634,7 @@ component Modal inherits Rectangle {
             width: parent.width;
             height: parent.height;
             content-height: body.preferred-height;
-            interactive: false;
+            interactive: Theme.touch;
             TouchArea {
                 width: parent.width;
                 height: body.preferred-height;
@@ -2887,7 +2942,7 @@ component SettingsPanel inherits Rectangle {
         width: parent.width;
         height: parent.height - 56px;
         content-height: body.preferred-height;
-        interactive: false;
+        interactive: Theme.touch;
         TouchArea {
             width: parent.width;
             height: max(body.preferred-height, flick.height);
@@ -3423,8 +3478,13 @@ export component AppWindow inherits Window {
     icon: @image-url("../icons/32x32.png");
     preferred-width: 960px;
     preferred-height: 680px;
-    min-width: 640px;
-    min-height: 480px;
+    min-width: Theme.touch ? 0px : 640px;
+    min-height: Theme.touch ? 0px : 480px;
+    // A phone held upright: the chat list and the chat take turns.
+    property <bool> compact: Theme.touch && root.width < 640px;
+    // The part of the window free of the system's bars and keyboard.
+    property <length> inset-top: root.safe-area-insets.top;
+    property <length> view-height: root.height - root.inset-top - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
     // Flipped by Rust to repaint the whole window: the software renderer
     // redraws only changed areas, and a window shown again from the tray has
     // lost its old picture (it came back transparent until hovered).
@@ -3536,7 +3596,7 @@ export component AppWindow inherits Window {
     callback info-media-tab(string);
     callback info-media-open(int, string);
     // Wide windows keep the column beside the chat; narrow ones draw it over the chat
-    property <length> info-width: min(340px, root.width);
+    property <length> info-width: root.compact ? root.width : min(340px, root.width);
     // (docked only while the chat beside it keeps 480 px: list 341 + chat + 340)
     property <bool> info-docked: root.width >= 1161px;
 
@@ -3686,7 +3746,10 @@ export component AppWindow inherits Window {
         dialog-list.content-y = 0;
     }
     public function focus-composer() {
-        composer.focus();
+        // On a phone this would open the keyboard over the chat each time.
+        if (!Theme.touch) {
+            composer.focus();
+        }
     }
 
     // Rust clears the composer after a send; on failure the text comes back.
@@ -3936,8 +3999,9 @@ export component AppWindow inherits Window {
     // dialog, the reply/edit strip, then the open chat.
     forward-focus: keys;
     keys := FocusScope {
+        y: root.inset-top;
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         capture-key-pressed(event) => {
             // Space pauses a video in the viewer; Left/Right switches media.
             if (event.text == " " && root.viewer-open && root.viewer-video) {
@@ -3985,7 +4049,7 @@ export component AppWindow inherits Window {
                 root.edit-last();
                 return accept;
             }
-            if (event.text != Key.Escape) {
+            if (event.text != Key.Escape && event.text != Key.Back) {
                 return reject;
             }
             if (root.menu-open) {
@@ -4100,7 +4164,9 @@ export component AppWindow inherits Window {
 
         // ---- Left pane: search and chats
         Rectangle {
-            width: 340px;
+            width: !root.compact ? 340px : root.chat-open ? 0px : root.width;
+            visible: !root.compact || !root.chat-open;
+            clip: root.compact;
             background: Theme.raised;
             VerticalLayout {
                 HorizontalLayout {
@@ -4356,7 +4422,7 @@ export component AppWindow inherits Window {
         }
 
         Rectangle {
-            width: 1px;
+            width: root.compact ? 0px : 1px;
             background: Theme.border;
         }
 
@@ -4418,6 +4484,26 @@ export component AppWindow inherits Window {
                             commands: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4";
                         }
                     }
+                    // Back to the chat list, where the chat covers it.
+                    Rectangle {
+                        visible: root.compact;
+                        x: 6px;
+                        y: 8px;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        z: 5;
+                        background: chat-back-touch.has-hover ? Theme.hover : transparent;
+                        chat-back-touch := TouchArea {
+                            clicked => {
+                                root.close-chat();
+                            }
+                        }
+                        StrokeIcon {
+                            stroke-width: 2px;
+                            commands: "M15 5l-7 7 7 7";
+                        }
+                    }
                     // The header opens the profile column.
                     header-touch := TouchArea {
                         mouse-cursor: pointer;
@@ -4426,8 +4512,9 @@ export component AppWindow inherits Window {
                         }
                     }
                     HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
+                        padding-left: root.compact ? 46px : 14px;
+                        // Clear of the magnifier.
+                        padding-right: root.compact ? 50px : 14px;
                         spacing: 10px;
                         VerticalLayout {
                             alignment: center;
@@ -4488,7 +4575,7 @@ export component AppWindow inherits Window {
                             Button {
                                 kind: "ghost";
                                 text: @tr("Forward");
-                                width: 120px;
+                                width: root.compact ? 96px : 120px;
                                 clicked => {
                                     root.select-forward();
                                 }
@@ -4504,7 +4591,7 @@ export component AppWindow inherits Window {
                             Button {
                                 kind: "ghost";
                                 text: @tr("Cancel");
-                                width: 100px;
+                                width: root.compact ? 84px : 100px;
                                 clicked => {
                                     root.select-cancel();
                                 }
@@ -5503,7 +5590,7 @@ export component AppWindow inherits Window {
 
                         Rectangle {
                             horizontal-stretch: 1;
-                            property <length> max-h: root.composer-expanded ? max(220px, root.height * 0.55) : root.composer-max-height;
+                            property <length> max-h: root.composer-expanded ? max(220px, root.view-height * 0.55) : root.composer-max-height;
                             height: root.composer-expanded ? self.max-h : max(40px, min(self.max-h, composer.preferred-height + 20px));
                             border-radius: 20px;
                             background: Theme.input;
@@ -5574,7 +5661,7 @@ export component AppWindow inherits Window {
                                 moved => {
                                     if (self.pressed) {
                                         let dy = self.drag-start-y - (self.absolute-position.y + self.mouse-y);
-                                        root.composer-max-height = clamp(self.start-h + dy, 80px, max(220px, root.height * 0.6));
+                                        root.composer-max-height = clamp(self.start-h + dy, 80px, max(220px, root.view-height * 0.6));
                                     }
                                 }
                             }
@@ -5734,7 +5821,7 @@ export component AppWindow inherits Window {
                     width: parent.width;
                     height: parent.height - 52px;
                     content-height: info-body.preferred-height;
-                    interactive: false;
+                    interactive: Theme.touch;
                     // The wheel scrolls by hand: the touch area under the content
                     // takes it wherever the content itself does not.
                     TouchArea {
@@ -5957,7 +6044,7 @@ export component AppWindow inherits Window {
     if root.drawer-open: Rectangle {
         x: 0;
         width: 280px;
-        height: root.height;
+        height: root.view-height;
         background: Theme.raised;
         drop-shadow-blur: 20px;
         drop-shadow-color: #00000066;
@@ -6122,8 +6209,8 @@ export component AppWindow inherits Window {
         }
         x: 0;
         y: 0;
-        width: min(340px, root.width);
-        height: root.height;
+        width: root.compact ? root.width : min(340px, root.width);
+        height: root.view-height;
         page <=> root.settings-page;
         name: root.me-name;
         phone: root.me-phone;
@@ -6198,7 +6285,7 @@ export component AppWindow inherits Window {
         x: 0;
         y: 0;
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         items: root.contacts-items;
         note: root.contacts-note;
         close => {
@@ -6218,7 +6305,7 @@ export component AppWindow inherits Window {
     // ---- Proxy
     if root.proxy-open: Modal {
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         title: @tr("Proxy");
         close => {
             root.proxy-open = false;
@@ -6426,7 +6513,7 @@ export component AppWindow inherits Window {
     // ---- Forward picker
     if root.forward-open: Modal {
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         title: @tr("Forward to…");
         close => {
             root.forward-open = false;
@@ -6459,7 +6546,7 @@ export component AppWindow inherits Window {
         }
 
         ListView {
-            height: min(360px, root.height - 220px);
+            height: min(360px, root.view-height - 220px);
             for item[index] in root.forward-items: DialogRow {
                 item: item;
                 clicked => {
@@ -6484,7 +6571,7 @@ export component AppWindow inherits Window {
     // ---- Export chat
     if root.export-open: Modal {
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         title: @tr("Export chat") + (root.export-title != "" ? ": " + root.export-title : "");
         close => {
             root.export-cancel();
@@ -6632,7 +6719,7 @@ export component AppWindow inherits Window {
     // ---- Confirmation
     if root.confirm-open: Modal {
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         title: root.confirm-title;
         close => {
             root.confirm-done(false);
@@ -6704,7 +6791,7 @@ export component AppWindow inherits Window {
     // ---- Send window (files from the clip, the clipboard or a drop)
     if root.send-open: Modal {
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         title: root.send-count == 1 ? (root.send-single-picture && root.send-compress ? @tr("Send photo") : @tr("Send file")) : @tr("Send {}", root.send-count-text);
         close => {
             root.send-cancel();
@@ -6888,7 +6975,7 @@ export component AppWindow inherits Window {
         width: min(360px, root.width - 32px);
         height: 52px;
         x: (root.width - self.width) / 2;
-        y: root.height - 160px;
+        y: root.view-height - 160px;
         border-radius: 12px;
         background: Theme.menu;
         drop-shadow-blur: 16px;
@@ -6966,7 +7053,7 @@ export component AppWindow inherits Window {
         x: 0;
         y: 0;
         width: root.width;
-        height: root.height;
+        height: root.view-height;
         clip: true;
         background: #000000e6;
         TouchArea {
@@ -6989,7 +7076,7 @@ export component AppWindow inherits Window {
                         root.viewer-pan-y = 0px;
                     } else {
                         let max-x = max(0px, (root.viewer-image-width * root.viewer-zoom - (root.width - 56px)) / 2);
-                        let max-y = max(0px, (root.viewer-image-height * root.viewer-zoom - (root.height - 140px)) / 2);
+                        let max-y = max(0px, (root.viewer-image-height * root.viewer-zoom - (root.view-height - 140px)) / 2);
                         root.viewer-pan-x = clamp(root.viewer-pan-x, -max-x, max-x);
                         root.viewer-pan-y = clamp(root.viewer-pan-y, -max-y, max-y);
                     }
@@ -7041,7 +7128,7 @@ export component AppWindow inherits Window {
                     }
                     if (root.viewer-zoom > 1.0) {
                         let max-x = max(0px, (root.viewer-image-width * root.viewer-zoom - (root.width - 56px)) / 2);
-                        let max-y = max(0px, (root.viewer-image-height * root.viewer-zoom - (root.height - 140px)) / 2);
+                        let max-y = max(0px, (root.viewer-image-height * root.viewer-zoom - (root.view-height - 140px)) / 2);
                         root.viewer-pan-x = clamp(self.pan-start-x + dx, -max-x, max-x);
                         root.viewer-pan-y = clamp(self.pan-start-y + dy, -max-y, max-y);
                     }
@@ -7069,7 +7156,7 @@ export component AppWindow inherits Window {
                     root.viewer-pan-y = 0px;
                 } else {
                     let max-x = max(0px, (root.viewer-image-width * root.viewer-zoom - (root.width - 56px)) / 2);
-                    let max-y = max(0px, (root.viewer-image-height * root.viewer-zoom - (root.height - 140px)) / 2);
+                    let max-y = max(0px, (root.viewer-image-height * root.viewer-zoom - (root.view-height - 140px)) / 2);
                     root.viewer-pan-x = clamp(root.viewer-pan-x, -max-x, max-x);
                     root.viewer-pan-y = clamp(root.viewer-pan-y, -max-y, max-y);
                 }
@@ -7294,7 +7381,8 @@ export component AppWindow inherits Window {
         width: max(220px, 220px * Theme.scale);
         height: menu-column.preferred-height + 10px;
         x: max(4px, min(root.menu-x, root.width - self.width - 4px));
-        y: max(4px, min(root.menu-y, root.height - self.height - 4px));
+        // menu-y counts from the window's top edge.
+        y: max(4px, min(root.menu-y - root.inset-top, root.view-height - self.height - 4px));
         background: Theme.menu;
         border-radius: 10px;
         drop-shadow-blur: 24px;
@@ -7377,7 +7465,7 @@ export component AppWindow inherits Window {
 
     // ---- Toast
     if root.toast != "": Rectangle {
-        y: root.height - 90px;
+        y: root.view-height - 90px;
         x: (root.width - self.width) / 2;
         width: toast-text.preferred-width + 28px;
         height: 34px;
