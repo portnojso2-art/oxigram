@@ -35,8 +35,22 @@ struct ExportState {
     mode: String,
 }
 
+#[cfg(not(target_os = "android"))]
+async fn pick_folder() -> Option<PathBuf> {
+    let folder = rfd::AsyncFileDialog::new().set_title(tr!("Export chat")).pick_folder().await?;
+    Some(folder.path().to_path_buf())
+}
+
+/// There is no folder dialog without Java code of our own (see `android.rs`);
+/// the export stops before this with a note.
+#[cfg(target_os = "android")]
+async fn pick_folder() -> Option<PathBuf> {
+    let _ = slint::invoke_from_event_loop(|| menus::toast(tr!("Exporting chats is not available on Android yet")));
+    None
+}
+
 fn state_path() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join(crate::APP_ID).join(STATE_FILE))
+    crate::paths::local_data().map(|d| d.join(crate::APP_ID).join(STATE_FILE))
 }
 
 fn load_states() -> HashMap<String, ExportState> {
@@ -123,14 +137,10 @@ fn start(mode: String) {
             let (dir, since_id, is_append) = match prev {
                 Some(state) => (state.dir, state.last_id, true),
                 None => {
-                    let folder = rfd::AsyncFileDialog::new()
-                        .set_title(&tr!("Export chat"))
-                        .pick_folder()
-                        .await;
-                    let Some(folder) = folder else {
+                    let Some(folder) = pick_folder().await else {
                         return Ok(ExportDone::PickedNone);
                     };
-                    let dir = make_export_dir(folder.path(), &title);
+                    let dir = make_export_dir(&folder, &title);
                     std::fs::create_dir_all(&dir)?;
                     (dir, 0, false)
                 }

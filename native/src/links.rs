@@ -298,7 +298,9 @@ fn browse(url: &str) {
     };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg(url).spawn().map(drop).map_err(drop);
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    let result = if crate::android::open_url(url) { Ok(()) } else { Err(()) };
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
     let result = std::process::Command::new("xdg-open").arg(url).spawn().map(drop).map_err(drop);
     if result.is_err() {
         crate::menus::toast(tr!("Could not open the browser"));

@@ -19,6 +19,7 @@ use oxigram_core::actions::{self, AlbumItem, OutgoingFile};
 use oxigram_core::error::UiError;
 use oxigram_core::{tr, trn};
 use oxigram_core::store::chats::MessageRow;
+#[cfg(not(target_os = "android"))]
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
@@ -297,6 +298,14 @@ fn cancel() {
 
 // ---- File dialog, clipboard, drop ---------------------------------------
 
+/// The system's picker answers through `onActivityResult`, which needs Java
+/// code of our own; until then the button says so.
+#[cfg(target_os = "android")]
+fn pick_files() {
+    crate::menus::toast(tr!("Attaching files is not available on Android yet"));
+}
+
+#[cfg(not(target_os = "android"))]
 fn pick_files() {
     if !can_stage() {
         return;
@@ -317,8 +326,14 @@ fn pick_files() {
     });
 }
 
+#[cfg(target_os = "android")]
+fn paste() -> bool {
+    false
+}
+
 /// Ctrl+V: takes pictures and copied files from the clipboard. False leaves
 /// the paste to the text field.
+#[cfg(not(target_os = "android"))]
 fn paste() -> bool {
     let open = with_app(|app| app.chat.is_some()).unwrap_or(false);
     if !open || ui().is_none_or(|ui| !ui.get_chat_can_post()) {
@@ -386,7 +401,7 @@ fn clipboard_files() -> Vec<PathBuf> {
 }
 
 /// Elsewhere: best effort, a clipboard text that is a list of `file://` links.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "android")))]
 fn clipboard_files() -> Vec<PathBuf> {
     let Ok(mut clipboard) = arboard::Clipboard::new() else { return Vec::new() };
     let Ok(text) = clipboard.get_text() else { return Vec::new() };

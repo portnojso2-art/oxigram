@@ -48,6 +48,10 @@ fn now() -> i64 {
 
 /// The automatic check at start-up, when it is on and a day has passed.
 pub fn at_start() {
+    // The releases carry no APK, so there is nothing to offer there.
+    if cfg!(target_os = "android") {
+        return;
+    }
     let due = with_app(|app| app.settings.auto_update && now() - app.settings.update_checked >= EVERY).unwrap_or(false);
     if due {
         check(false);

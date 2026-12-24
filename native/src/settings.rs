@@ -160,6 +160,7 @@ impl Settings {
             ("autoUpdate", tr!("Check for updates automatically"), tr!("Once a day, one request to GitHub, through the proxy if one is set.")),
         ];
         rows.into_iter()
+            .filter(|(key, ..)| available(key))
             .map(|(key, title, note)| SaverOption {
                 on: copy.flag(key).is_some_and(|f| *f),
                 key: key.into(),
@@ -171,6 +172,11 @@ impl Settings {
             })
             .collect()
     }
+}
+
+/// Android has one renderer, starts apps itself and updates them elsewhere.
+fn available(key: &str) -> bool {
+    !(cfg!(target_os = "android") && matches!(key, "gpuRender" | "autostart" | "autoUpdate"))
 }
 
 /// The settings page an option is on.

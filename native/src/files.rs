@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use oxigram_core::chats;
 use oxigram_core::store::chats::MessageRow;
 use oxigram_core::tr;
+#[cfg(not(target_os = "android"))]
 use slint::ComponentHandle;
+#[cfg(not(target_os = "android"))]
 use slint::winit_030::WinitWindowAccessor;
 
 use crate::{FileItem, RUNTIME, format, tg, ui, with_app};
@@ -111,7 +113,7 @@ pub(crate) fn safe_name(name: &str) -> String {
 
 /// Downloads/Oxigram.
 fn default_dir() -> Option<PathBuf> {
-    dirs::download_dir().map(|dir| dir.join("Oxigram"))
+    crate::paths::downloads().map(|dir| dir.join("Oxigram"))
 }
 
 fn row_of(id: i32) -> Option<MessageRow> {
@@ -259,7 +261,16 @@ pub fn menu_action(id: i32, action: &str) {
     }
 }
 
+/// No file dialog there: a download as from the card; a tap then opens it.
+#[cfg(target_os = "android")]
+fn save_as(row: MessageRow) {
+    if let Some(dir) = default_dir() {
+        start(&row, dir, None);
+    }
+}
+
 /// Asks where to save, then downloads there; the card shows the progress.
+#[cfg(not(target_os = "android"))]
 fn save_as(row: MessageRow) {
     let default = if row.file_name.trim().is_empty() {
         default_name(&row)
@@ -267,7 +278,7 @@ fn save_as(row: MessageRow) {
         safe_name(&row.file_name)
     };
     let mut dialog = rfd::AsyncFileDialog::new().set_title(tr!("Save As")).set_file_name(&default);
-    if let Some(dir) = dirs::download_dir() {
+    if let Some(dir) = crate::paths::downloads() {
         dialog = dialog.set_directory(dir);
     }
     if let Some(ui) = ui()
@@ -298,7 +309,13 @@ fn default_name(row: &MessageRow) -> String {
     format!("{base}_{}.{ext}", row.id)
 }
 
+#[cfg(target_os = "android")]
+fn open(path: &Path) {
+    crate::android::open_file(path);
+}
+
 /// Opens a file with the system's application for it.
+#[cfg(not(target_os = "android"))]
 fn open(path: &Path) {
     // ShellExecuteW "open": the application associated with the file type.
     #[cfg(windows)]
@@ -328,7 +345,9 @@ fn reveal(path: &Path) {
         .spawn();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    open(path);
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
     if let Some(dir) = path.parent() {
         let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
     }

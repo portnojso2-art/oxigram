@@ -3,7 +3,7 @@
 //! * Decoding is pure Rust and needs no codec packs: `symphonia` reads
 //!   MP3 / AAC / M4A / Vorbis / FLAC / WAV, and Ogg Opus (what Telegram voice
 //!   is) goes through `opus-decoder` after symphonia's Ogg demuxer.
-//! * Output is `cpal` (WASAPI, CoreAudio, ALSA). On Linux building it needs
+//! * Output is `cpal` (WASAPI, CoreAudio, ALSA), on Android `AudioTrack`. On Linux building it needs
 //!   the ALSA headers (`libasound2-dev`); nothing else is required.
 //! * One thread per playing track decodes in small steps into a queue of about
 //!   half a second, so RAM stays flat however long the file is.
@@ -439,25 +439,10 @@ impl Drop for Engine {
 }
 
 fn worker_main(path: &Path, shared: &Arc<Shared>) -> Result<(), String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-
     let mut source = Source::open(path)?;
-    let device = cpal::default_host().default_output_device().ok_or("no output device")?;
-    let config = device.default_output_config().map_err(|e| e.to_string())?;
-    let out_rate = config.sample_rate().0;
-    let out_channels = usize::from(config.channels());
-    shared.buf.lock().unwrap_or_else(|e| e.into_inner()).rate = out_rate;
-
-    let stream_config: cpal::StreamConfig = config.clone().into();
-    let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &stream_config, shared, out_channels),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &stream_config, shared, out_channels),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &stream_config, shared, out_channels),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &stream_config, shared, out_channels),
-        other => Err(format!("sample format {other:?}")),
-    }?;
-    stream.play().map_err(|e| e.to_string())?;
-    let mut stream_paused = false;
+    let output = Output::open(shared)?;
+    let (out_rate, out_channels) = (output.rate, output.channels);
+    let mut output_paused = false;
 
     let mut chunk: Vec<f32> = Vec::new();
     let mut mapped: Vec<f32> = Vec::new();
@@ -473,14 +458,9 @@ fn worker_main(path: &Path, shared: &Arc<Shared>) -> Result<(), String> {
             return Ok(());
         }
         let paused = shared.paused.load(Ordering::Acquire);
-        if paused != stream_paused {
-            // Not every backend can pause; the callback outputs silence then.
-            if paused {
-                let _ = stream.pause();
-            } else {
-                let _ = stream.play();
-            }
-            stream_paused = paused;
+        if paused != output_paused {
+            output.set_paused(paused);
+            output_paused = paused;
         }
         let requested = shared.seek.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(seconds) = requested {
@@ -549,6 +529,90 @@ impl Buf {
     }
 }
 
+/// Hands the device its next `len` samples; silence where none are queued.
+fn take(shared: &Shared, channels: usize, len: usize, mut put: impl FnMut(usize, f32)) {
+    let queue = shared.buf.try_lock().ok().filter(|b| b.primed && !shared.paused.load(Ordering::Relaxed));
+    let Some(mut b) = queue else {
+        (0..len).for_each(|i| put(i, 0.0));
+        return;
+    };
+    let mut taken = 0usize;
+    let vol = current_volume();
+    for i in 0..len {
+        match b.queue.pop_front() {
+            Some(v) => {
+                put(i, (v * vol).clamp(-1.0, 1.0));
+                taken += 1;
+            }
+            None => put(i, 0.0),
+        }
+    }
+    b.played += (taken / channels.max(1)) as u64;
+}
+
+/// The sound device, playing what is queued in `Shared` until dropped.
+struct Output {
+    rate: u32,
+    channels: usize,
+    #[cfg(not(target_os = "android"))]
+    stream: cpal::Stream,
+    #[cfg(target_os = "android")]
+    _track: crate::android::AudioOutput,
+}
+
+#[cfg(target_os = "android")]
+impl Output {
+    fn open(shared: &Arc<Shared>) -> Result<Self, String> {
+        // What phones mix at; Android resamples if the device differs.
+        const RATE: u32 = 48_000;
+        let channels = crate::android::AudioOutput::CHANNELS;
+        shared.buf.lock().unwrap_or_else(|e| e.into_inner()).rate = RATE;
+        let shared = shared.clone();
+        let track = crate::android::AudioOutput::start(RATE as i32, move |out| {
+            if shared.paused.load(Ordering::Relaxed) {
+                return false;
+            }
+            take(&shared, channels, out.len(), |i, v| out[i] = (v * f32::from(i16::MAX)) as i16);
+            true
+        })?;
+        Ok(Self { rate: RATE, channels, _track: track })
+    }
+
+    /// The track pauses by itself (see `open`).
+    fn set_paused(&self, _paused: bool) {}
+}
+
+#[cfg(not(target_os = "android"))]
+impl Output {
+    fn open(shared: &Arc<Shared>) -> Result<Self, String> {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+
+        let device = cpal::default_host().default_output_device().ok_or("no output device")?;
+        let config = device.default_output_config().map_err(|e| e.to_string())?;
+        let rate = config.sample_rate().0;
+        let channels = usize::from(config.channels());
+        shared.buf.lock().unwrap_or_else(|e| e.into_inner()).rate = rate;
+
+        let stream_config: cpal::StreamConfig = config.clone().into();
+        let stream = match config.sample_format() {
+            cpal::SampleFormat::F32 => build::<f32>(&device, &stream_config, shared, channels),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &stream_config, shared, channels),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &stream_config, shared, channels),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &stream_config, shared, channels),
+            other => Err(format!("sample format {other:?}")),
+        }?;
+        stream.play().map_err(|e| e.to_string())?;
+        Ok(Self { rate, channels, stream })
+    }
+
+    fn set_paused(&self, paused: bool) {
+        use cpal::traits::StreamTrait;
+        // Not every backend can pause; the callback outputs silence then.
+        let _ = if paused { self.stream.pause().is_ok() } else { self.stream.play().is_ok() };
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 fn build<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -564,27 +628,8 @@ where
         .build_output_stream(
             config,
             move |out: &mut [T], _| {
-                let silence = T::from_sample(0.0f32);
-                let Ok(mut b) = shared.buf.try_lock() else {
-                    out.fill(silence);
-                    return;
-                };
-                if shared.paused.load(Ordering::Relaxed) || !b.primed {
-                    out.fill(silence);
-                    return;
-                }
-                let mut taken = 0usize;
-                let vol = current_volume();
-                for slot in out.iter_mut() {
-                    match b.queue.pop_front() {
-                        Some(v) => {
-                            *slot = T::from_sample((v * vol).clamp(-1.0, 1.0));
-                            taken += 1;
-                        }
-                        None => *slot = silence,
-                    }
-                }
-                b.played += (taken / channels.max(1)) as u64;
+                let len = out.len();
+                take(&shared, channels, len, |i, v| out[i] = T::from_sample(v));
             },
             |_| {},
             None,

@@ -84,7 +84,9 @@ fn present(title: &str, body: &str, avatar: Option<&std::path::Path>) {
         }
         let _ = toast.show();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
+    crate::android::notify(title, body, avatar);
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         let mut n = notify_rust::Notification::new();
         n.appname("Oxigram").summary(title).body(body);
@@ -109,7 +111,7 @@ pub fn install(ui: &oxigram_core::updates::UiSink, mute_all: bool) {
     ui.set_notifier(Box::new(SystemNotifier));
 }
 
-/// Same as APP_ID in main.rs and the installer's shortcut.
+/// Same as APP_ID in lib.rs and the installer's shortcut.
 #[cfg(windows)]
 const APP_USER_MODEL_ID: &str = "app.oxigram.desktop";
 

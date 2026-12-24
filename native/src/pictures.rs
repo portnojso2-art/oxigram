@@ -368,7 +368,14 @@ pub fn viewer_action(id: i32, name: &str) {
     }
 }
 
+/// Slint's clipboard on Android takes only text.
+#[cfg(target_os = "android")]
+fn copy_pixels(_width: u32, _height: u32, _rgba: Vec<u8>) {
+    crate::menus::toast(tr!("Could not copy the frame"));
+}
+
 /// Puts RGBA pixels on the clipboard.
+#[cfg(not(target_os = "android"))]
 fn copy_pixels(width: u32, height: u32, rgba: Vec<u8>) {
     run(
         async move {
@@ -392,7 +399,14 @@ fn copy_pixels(width: u32, height: u32, rgba: Vec<u8>) {
     );
 }
 
+/// Slint's clipboard on Android takes only text.
+#[cfg(target_os = "android")]
+pub fn copy_image(_file: PathBuf) {
+    crate::menus::toast(tr!("Could not copy the image"));
+}
+
 /// Puts the full picture on the clipboard.
+#[cfg(not(target_os = "android"))]
 pub fn copy_image(file: PathBuf) {
     run(
         async move {
@@ -907,8 +921,36 @@ pub fn close_viewer() {
     }
 }
 
+/// tr!("Save") copies the original to the phone's shared Downloads.
+#[cfg(target_os = "android")]
+fn save() {
+    let Some(Some((file, id))) = with_app(|app| {
+        let viewer = app.viewer.as_ref()?;
+        Some((viewer.file.clone()?, viewer.id))
+    }) else {
+        return;
+    };
+    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("jpg").to_owned();
+    run(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                // Opened first when the passcode sealed it.
+                let bytes = oxigram_core::vault::read_media(&file).ok()?;
+                crate::android::save_to_downloads(&format!("oxigram_{id}.{ext}"), &mut &bytes[..])
+            })
+            .await
+            .ok()
+            .flatten()
+        },
+        |saved| {
+            crate::menus::toast(if saved.is_some() { tr!("Saved to Downloads") } else { tr!("Could not save") });
+        },
+    );
+}
+
 /// tr!("Save") copies the original to Downloads; then the button shows it in
 /// the folder.
+#[cfg(not(target_os = "android"))]
 fn save() {
     let Some(Some((file, saved, id))) = with_app(|app| {
         let viewer = app.viewer.as_ref()?;
@@ -920,7 +962,7 @@ fn save() {
         reveal(&saved);
         return;
     }
-    let Some(dir) = dirs::download_dir() else {
+    let Some(dir) = crate::paths::downloads() else {
         crate::menus::toast(tr!("There is no Downloads folder"));
         return;
     };
@@ -959,6 +1001,12 @@ fn free_name(dir: &Path, stem: &str, ext: &str) -> PathBuf {
         .unwrap_or(first)
 }
 
+#[cfg(target_os = "android")]
+fn open_external(path: &Path) {
+    crate::android::open_file(path);
+}
+
+#[cfg(not(target_os = "android"))]
 fn open_external(path: &Path) {
     #[cfg(windows)]
     let result = std::process::Command::new("explorer").arg(path).spawn();
