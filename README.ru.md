@@ -147,6 +147,8 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
 папке `native/`). Workflow `.github/workflows/release.yml` собирает их все;
 он запускается только вручную.
 
+Android (экспериментально): см. [android/README.md](android/README.md).
+
 <details>
 <summary><b>Тесты и устройство проекта</b></summary>
 
@@ -173,7 +175,9 @@ core/src/            бэкенд (без интерфейса)
   mem.rs             замер памяти процесса (заголовок окна)
 native/              программа: окно на Slint и его часть на Rust
   ui/app.slint       весь интерфейс
-  src/main.rs        запуск, список чатов, история
+  src/lib.rs         запуск, список чатов, история
+  src/main.rs        настольная программа: запускает lib.rs
+  src/android.rs     Android: браузер, файлы, уведомления, звук
   src/pictures.rs    картинки, альбомы, просмотр
   src/video/         видео для каждой системы (Media Foundation,
                      AVFoundation, GStreamer)

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["core", "native"]
+members = ["core", "native", "android"]
+# android/ is built by cargo-apk only.
+default-members = ["core", "native"]
 
 # Size first: the whole point of the project is a small footprint.
 [profile.release]

@@ -145,6 +145,8 @@ Installers are made with [cargo-packager](https://github.com/crabnebula-dev/carg
 `native/`). The GitHub workflow `.github/workflows/release.yml` builds all of
 them; it only runs when started by hand.
 
+Android (experimental): see [android/README.md](android/README.md).
+
 <details>
 <summary><b>Tests and project layout</b></summary>
 
@@ -171,7 +173,9 @@ core/src/            the backend (no UI inside)
   mem.rs             process memory measurement (window title)
 native/              the app: Slint window and its Rust side
   ui/app.slint       the whole interface
-  src/main.rs        start-up, chat list, history
+  src/lib.rs         start-up, chat list, history
+  src/main.rs        the desktop program: starts lib.rs
+  src/android.rs     Android: browser, files, notifications, sound
   src/pictures.rs    pictures, albums, the viewer
   src/video/         video playback per system (Media Foundation,
                      AVFoundation, GStreamer)
