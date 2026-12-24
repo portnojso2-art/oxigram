@@ -387,7 +387,7 @@ impl Engine {
         let worker = shared.clone();
         let spawned = std::thread::Builder::new()
             .name("audio".into())
-            .stack_size(512 * 1024)
+            .stack_size(if cfg!(target_os = "android") { 4 * 1024 * 1024 } else { 512 * 1024 })
             .spawn(move || {
                 if worker_main(&path, &worker).is_err() {
                     worker.failed.store(true, Ordering::Release);

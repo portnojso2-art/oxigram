@@ -363,6 +363,11 @@ pub fn run_android(app: slint::android::AndroidApp, home: std::path::PathBuf) {
     android::detach();
 }
 
+/// Copying one Telegram update takes over 512 KB of stack in an unoptimised
+/// build; on Android that killed the app as soon as channel posts arrived.
+/// Only the pages in use take memory.
+const WORKER_STACK: usize = if cfg!(target_os = "android") { 8 * 1024 * 1024 } else { 512 * 1024 };
+
 /// Points the backend at its folders and starts the runtime, once per process.
 fn start_backend(config: std::path::PathBuf, data: std::path::PathBuf, media: std::path::PathBuf) {
     settings::set_dir(config.clone());
@@ -372,7 +377,7 @@ fn start_backend(config: std::path::PathBuf, data: std::path::PathBuf, media: st
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
-            .thread_stack_size(512 * 1024)
+            .thread_stack_size(WORKER_STACK)
             .enable_all()
             .build()
             .expect("tokio runtime")
